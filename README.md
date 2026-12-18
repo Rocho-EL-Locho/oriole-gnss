@@ -69,4 +69,5 @@ German notes in the main project:
 
 ## License
 
-GPL-3.0-or-later, see `LICENSE`.
+GPL-3.0-or-later, see `LICENSE`, except the C helpers in `tools/gnss-bridge/`, which are GPL-2.0 as stated in
+their SPDX lines.

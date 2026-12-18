@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0
 /*
  * fake-sensorservice - Pixel 6 (postmarketOS): placeholder for Android's
  * android.frameworks.sensorservice.ISensorManager/default. Broadcom's gpsd waits

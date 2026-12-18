@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0
 /*
  * gnss-bridge - Pixel 6 (postmarketOS): loads Broadcom's Android GPS HAL
  * (gps.default.so, legacy GpsInterface), starts positioning and passes NMEA on to

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0
 /* preload-exec - sets LD_PRELOAD inside the bionic chroot and starts the program
  * (Pixel 6). Usage: preload-exec <lib.so> <program> [arguments...] */
 #include <stdio.h>

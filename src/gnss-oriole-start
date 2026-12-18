@@ -17,6 +17,8 @@ mountpoint -q /sys/fs/selinux || mount -t selinuxfs selinuxfs /sys/fs/selinux ||
 [ "$(cat /sys/fs/selinux/deny_unknown)" = 0 ] || cat $L/dummy.pol > /sys/fs/selinux/load || fail "SELinux policy not loaded"
 
 POS=
+# position file of gnss-google-oriole r5 and older, under its old name
+[ -e $D/letzte-position ] && [ ! -e $D/last-position ] && mv $D/letzte-position $D/last-position
 if [ -r $D/last-position ] && read LAT LON < $D/last-position && [ -n "$LON" ]; then
 	POS="$LAT $LON 50000"
 elif [ -n "$FALLBACK_POSITION" ]; then

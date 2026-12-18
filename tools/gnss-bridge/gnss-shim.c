@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0
 /*
  * libgnss-shim.so - Pixel 6 (postmarketOS), injected into Broadcom's gpsd via LD_PRELOAD.
  * (fake-sensorservice replaces Android's sensor service; a NULL from

@@ -15,5 +15,4 @@ Renames:
 - `GNSS_ORIOLE_DATEN` -> `GNSS_ORIOLE_DATA`
 - `ERSATZ_POSITION` (in `/etc/gnss-oriole.conf`) -> `FALLBACK_POSITION`
 - receiver options `--bereit` -> `--ready`, `--leerlauf` -> `--idle`
-- run-time files `letzte-position` -> `last-position` (a stored last position is not migrated), `lhd-bereit` -> `lhd-ready`, `lto2.dat.neu` -> `lto2.dat.new`
-- C helpers: `GNSS_SUPL=aus` -> `off`; license marker GPL-2.0 -> GPL-3.0-or-later
+- The last known position kept as `letzte-position` by older versions is taken over as `last-position`.
