@@ -1,0 +1,17 @@
+[Unit]
+Description=GPS: download LTO orbit data
+Wants=network-online.target
+After=network-online.target
+# Do not limit retries (Android's PSDS backoff has no end)
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/gnss-oriole/gnss-oriole-lto
+# Like Android's mPsdsBackOff (ExponentialBackOff 5 min ... 4 h): after a failure
+# retry after 5 min, the delay roughly doubling up to 4 h. As with Android's
+# Handler.postDelayed the time only runs while awake (CLOCK_MONOTONIC), so it does not wake the device.
+Restart=on-failure
+RestartSec=5min
+RestartSteps=6
+RestartMaxDelaySec=4h

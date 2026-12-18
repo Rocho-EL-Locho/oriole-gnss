@@ -1,0 +1,81 @@
+#!/bin/sh
+# gnss-oriole-start - main process of gnss-oriole.service.
+# Loads the SELinux dummy policy, starts the receiver (takes over the socket from
+# systemd via LISTEN_FDS) and the Android chain in its own mount namespace.
+# If the receiver ends (idle) -> stop the chain, exit code 0; if the chain ends -> error.
+L=/usr/lib/gnss-oriole
+D=/var/lib/gnss-oriole
+B=/run/gnss-oriole/lhd-ready
+XML=/vendor/etc/gnss/gps.xml
+FALLBACK_POSITION=
+[ -r /etc/gnss-oriole.conf ] && . /etc/gnss-oriole.conf
+
+# Fail fast but wait a little: otherwise the waiting GeoClue connection restarts the
+# service immediately, and after 5 starts in 10 s systemd disables the socket until reboot
+fail() { echo "gnss-oriole: $1" >&2; sleep 5; exit 1; }
+mountpoint -q /sys/fs/selinux || mount -t selinuxfs selinuxfs /sys/fs/selinux || fail "selinuxfs not mounted"
+[ "$(cat /sys/fs/selinux/deny_unknown)" = 0 ] || cat $L/dummy.pol > /sys/fs/selinux/load || fail "SELinux policy not loaded"
+
+POS=
+if [ -r $D/last-position ] && read LAT LON < $D/last-position && [ -n "$LON" ]; then
+	POS="$LAT $LON 50000"
+elif [ -n "$FALLBACK_POSITION" ]; then
+	POS=$FALLBACK_POSITION
+fi
+
+rm -f $B
+# SUPL: resolve supl.google.com here (bionic in the chroot has no netd);
+# without network only localhost remains -> gpsd falls back to STANDALONE by itself
+H=/run/gnss-oriole/hosts
+echo "127.0.0.1 localhost" > $H
+if [ "${GNSS_SUPL:-}" != off ]; then
+	IP=$(timeout 3 getent ahostsv4 supl.google.com 2>/dev/null | awk 'NR == 1 { print $1 }')
+	if [ -n "$IP" ]; then
+		echo "$IP supl.google.com" >> $H
+	else
+		echo "gnss-oriole: supl.google.com not resolvable, no SUPL server"
+	fi
+fi
+if [ "${GNSS_LOG:-}" = full ]; then
+	XML=/vendor/etc/gnss/gps-diagnose.xml
+	mkdir -p $D/log
+	python3 $L/logdw_receiver.py /dev/socket/logdw /run/gnss-share.sock \
+		--position $D/last-position --ready $B > $D/log/logcat-$(date +%Y%m%d-%H%M%S).txt 2>&1 &
+else
+	python3 $L/logdw_receiver.py /dev/socket/logdw /run/gnss-share.sock \
+		--position $D/last-position --ready $B &
+fi
+RECV=$!
+unset LISTEN_FDS LISTEN_PID LISTEN_FDNAMES
+i=0
+while [ ! -S /dev/socket/logdw ] && [ $i -lt 20 ]; do sleep 0.25; i=$((i + 1)); done
+
+unshare -m $L/gnss-oriole-chain $L/root $D $B "$XML" "$POS" 3>&- &
+CHAIN=$!
+echo "gnss-oriole: chain started (position: ${POS:-none})"
+
+stop_all() {
+	kill -TERM $CHAIN 2>/dev/null
+	wait $CHAIN
+	kill -TERM $RECV 2>/dev/null
+	wait $RECV
+}
+trap 'stop_all; exit 0' TERM INT
+
+while kill -0 $RECV 2>/dev/null && kill -0 $CHAIN 2>/dev/null; do sleep 1; done
+if kill -0 $CHAIN 2>/dev/null; then
+	wait $RECV
+	RC=$?
+	echo "gnss-oriole: idle (receiver $RC), stopping chain"
+	kill -TERM $CHAIN
+	wait $CHAIN
+	exit $RC
+fi
+wait $CHAIN
+RC=$?
+echo "gnss-oriole: chain ended with $RC" >&2
+kill -TERM $RECV 2>/dev/null
+wait $RECV
+sleep 5
+[ $RC = 0 ] && exit 1
+exit $RC

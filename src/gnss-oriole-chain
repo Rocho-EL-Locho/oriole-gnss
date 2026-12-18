@@ -1,0 +1,86 @@
+#!/bin/sh
+# gnss-oriole-chain - runs via unshare -m in its own mount namespace:
+# usage: gnss-oriole-chain <chroot> <data dir> <ready file> <gps.xml inside the chroot> "<latitude longitude accuracy>"
+# Binds /dev, /proc, /sys, selinuxfs and the data directory in, starts
+# vndservicemanager, fake-sensorservice, lhd (waits <= 20 s for "ready"), scd (SUPL), gpsd and
+# gnss-bridge. SIGTERM -> bridge gets SIGINT (stop/cleanup), then the rest, exit code 0.
+# If any part dies -> stop the rest, exit code 1; lhd not ready -> exit code 2.
+R=$1 D=$2 B=$3 XML=$4 POS=$5
+mount --bind /dev "$R/dev" && mount -t proc proc "$R/proc" && mount --bind /sys "$R/sys" &&
+	mount -t selinuxfs selinuxfs "$R/sys/fs/selinux" && mount --bind "$D" "$R/data/vendor/gps" || exit 9
+# SUPL: name resolution for scd (hosts from the start script, bionic without netd) and
+# CA list = Broadcom gps.cer + system CAs (supl.google.com ends at GlobalSign)
+if [ "${GNSS_SUPL:-}" != off ]; then
+	cat "$R/vendor/etc/gnss/gps.cer" /etc/ssl/certs/ca-certificates.crt > /run/gnss-oriole/supl-ca.pem &&
+		mount --bind /run/gnss-oriole/supl-ca.pem "$R/vendor/etc/gnss/supl-ca.pem" &&
+		mount --bind /run/gnss-oriole/hosts "$R/system/etc/hosts" ||
+		echo "gnss-oriole: SUPL files not bound in" >&2
+fi
+
+# exec: with & c becomes a subshell that ignores SIGINT - only exec makes $! the PID
+# of the program itself (otherwise SIGINT never reaches gnss-bridge, no stop/cleanup)
+c() { exec chroot "$R" "$@"; }
+PIDS=
+BRIDGE=
+
+cleanup() {
+	if [ -n "$BRIDGE" ] && kill -0 $BRIDGE 2>/dev/null; then
+		kill -INT $BRIDGE
+		i=0
+		while kill -0 $BRIDGE 2>/dev/null && [ $i -lt 40 ]; do sleep 0.25; i=$((i + 1)); done
+	fi
+	kill -TERM $BRIDGE $PIDS 2>/dev/null
+	sleep 1
+	kill -KILL $BRIDGE $PIDS 2>/dev/null
+	wait
+}
+trap 'cleanup; exit 0' TERM INT
+
+rm -f "$D/nmea_out"
+mkfifo -m 600 "$D/nmea_out"
+cat "$D/nmea_out" > /dev/null &
+PIDS="$PIDS $!"
+c /vendor/bin/vndservicemanager /dev/vndbinder &
+PIDS="$PIDS $!"
+sleep 1
+c /vendor/bin/fake-sensorservice &
+PIDS="$PIDS $!"
+c /vendor/bin/hw/lhd /vendor/etc/gnss/lhd.conf &
+PIDS="$PIDS $!"
+i=0
+while [ ! -e "$B" ]; do
+	i=$((i + 1))
+	if [ $i -gt 80 ]; then
+		echo "gnss-oriole: lhd not ready after 20 s" >&2
+		cleanup
+		exit 2
+	fi
+	sleep 0.25
+done
+if [ "${GNSS_SUPL:-}" != off ]; then
+	# scd sets up the TLS connection to the SUPL server on behalf of gpsd
+	ANDROID_DNS_MODE=local
+	export ANDROID_DNS_MODE
+	c /vendor/bin/hw/scd /vendor/etc/gnss/scd.conf &
+	PIDS="$PIDS $!"
+fi
+c /vendor/bin/preload-exec /vendor/lib64/libgnss-shim.so /vendor/bin/hw/gpsd -c "$XML" &
+PIDS="$PIDS $!"
+sleep 3
+# $POS deliberately unquoted: empty = no position, otherwise three arguments
+c /vendor/bin/gnss-bridge /data/vendor/gps/nmea.sock 1000 $POS &
+BRIDGE=$!
+
+while kill -0 $BRIDGE 2>/dev/null; do
+	for p in $PIDS; do
+		if ! kill -0 $p 2>/dev/null; then
+			echo "gnss-oriole: chain process $p ended" >&2
+			cleanup
+			exit 1
+		fi
+	done
+	sleep 1
+done
+echo "gnss-oriole: gnss-bridge ended" >&2
+cleanup
+exit 1
