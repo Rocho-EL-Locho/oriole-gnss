@@ -63,7 +63,7 @@ class Store(unittest.TestCase):
 
     def test_writes_and_throttles(self):
         self.assertTrue(self.store.report(GGA_FIX))
-        self.assertEqual(open(self.path).read(), '0.0000 0.0000\n')
+        self.assertEqual(open(self.path).read(), '0.000000 0.000000\n')
         self.clock.t += 59
         self.assertFalse(self.store.report(GGA_FIX))
         self.clock.t += 2
@@ -208,7 +208,7 @@ class Overall(unittest.TestCase):
         c.close()
         t.join(5)
         self.assertEqual(self.rc, 0)
-        self.assertEqual(open(self.pos).read(), '0.0000 0.0000\n')
+        self.assertEqual(open(self.pos).read(), '0.000000 0.000000\n')
 
     def test_socket_from_systemd(self):
         srv = socket.socket(socket.AF_UNIX)
